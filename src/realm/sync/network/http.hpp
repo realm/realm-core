@@ -22,6 +22,8 @@
 #include <cstdlib>
 #include <type_traits>
 #include <map>
+#include <optional>
+#include <string_view>
 #include <system_error>
 #include <iosfwd>
 #include <locale>
@@ -224,6 +226,15 @@ struct HTTPParserBase {
     std::optional<std::stringstream> m_chunked_encoding_ss;
     static const size_t read_buffer_size = 8192;
     static const size_t max_header_line_length = read_buffer_size;
+    // Upper limits for chunked transfer encoding. A single chunk must fit in
+    // m_read_buffer (together with its trailing CRLF).
+    static const size_t max_chunk_size_line_length = 64;
+    static const size_t max_chunked_body_size = 16 * read_buffer_size;
+
+    /// Parses an HTTP/1.1 chunk size line ("1a\r\n", optionally with chunk
+    /// extensions after ';'). Returns none if the line is malformed or the
+    /// size does not fit in 8 hex digits.
+    static std::optional<size_t> parse_chunk_size_line(std::string_view line);
 
     /// Parses the contents of m_read_buffer as a HTTP header line,
     /// and calls on_header() as appropriate. on_header() will be called at
@@ -332,37 +343,59 @@ struct HTTPParser : protected HTTPParserBase {
             m_socket.async_read(m_read_buffer.get(), *m_found_content_length, std::move(handler));
         }
         else if (m_has_chunked_encoding) {
-            auto content_length_handler = [this](std::error_code ec, size_t chunk_start_index) {
+            auto chunk_size_handler = [this](std::error_code ec, size_t n) {
                 if (ec == util::error::operation_aborted) {
                     on_complete(ec);
                     return;
                 }
+                if (ec) {
+                    on_complete(ec);
+                    return;
+                }
 
-                auto content_length =
-                    std::strtoul(std::string(m_read_buffer.get(), chunk_start_index - 2).c_str(), nullptr, 16);
+                // The chunk size comes from the peer, so it must be validated
+                // before it is used to size a read into m_read_buffer.
+                std::optional<size_t> chunk_size = parse_chunk_size_line(std::string_view(m_read_buffer.get(), n));
+                if (!chunk_size) {
+                    on_complete(HTTPParserError::BadRequest);
+                    return;
+                }
+                if (*chunk_size > read_buffer_size - 2 ||
+                    size_t(m_chunked_encoding_ss->tellp()) + *chunk_size > max_chunked_body_size) {
+                    on_complete(HTTPParserError::ContentTooLong);
+                    return;
+                }
 
-                if (content_length == 0) {
+                if (*chunk_size == 0) {
                     on_body(m_chunked_encoding_ss->str());
                     on_complete(ec);
                     return;
                 }
 
-                auto handler = [this](std::error_code ec, size_t n) {
+                auto handler = [this, chunk_size = *chunk_size](std::error_code ec, size_t n) {
                     if (ec == util::error::operation_aborted) {
                         on_complete(ec);
                         return;
                     }
-                    auto chunk_data = std::string_view(m_read_buffer.get(), n - 2); // -2 to strip \r\n
-                    *m_chunked_encoding_ss << chunk_data;
+                    if (ec) {
+                        on_complete(ec);
+                        return;
+                    }
+                    if (n != chunk_size + 2 || m_read_buffer[chunk_size] != '\r' ||
+                        m_read_buffer[chunk_size + 1] != '\n') {
+                        on_complete(HTTPParserError::BadRequest);
+                        return;
+                    }
+                    *m_chunked_encoding_ss << std::string_view(m_read_buffer.get(), chunk_size);
                     read_body();
                 };
-                m_socket.async_read(m_read_buffer.get(), content_length + 2,
+                m_socket.async_read(m_read_buffer.get(), *chunk_size + 2,
                                     std::move(handler)); // +2 to account for \r\n
             };
 
-            // First get the content-length
-            m_socket.async_read_until(m_read_buffer.get(), 8, '\n',
-                                      content_length_handler); // buffer of 8 is enough to read hex value
+            // First get the chunk size line
+            m_socket.async_read_until(m_read_buffer.get(), max_chunk_size_line_length, '\n',
+                                      std::move(chunk_size_handler));
         }
         else {
             // No body, just finish.
