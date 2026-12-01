@@ -7,6 +7,7 @@
 ### Fixed
 * <How do the end-user experience this issue? what was the impact?> ([#????](https://github.com/realm/realm-core/issues/????), since v?.?.?)
 * Fix compilation with Xcode 27 ([PR #8096](https://github.com/realm/realm-core/pull/8096))
+* A WebSocket handshake HTTP message using chunked transfer encoding could write past the end of an 8 KiB read buffer, because the chunk size sent by the peer was not checked. Chunk sizes are now validated and the total chunked body is limited to 128 KiB. This affected sync clients receiving a handshake response from a malicious server (or a man in the middle on an unencrypted connection), and the test sync server. (since v13.26.0)
 
 ### Breaking changes
 * None.

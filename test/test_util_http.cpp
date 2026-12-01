@@ -512,3 +512,39 @@ TEST(HTTPParser_ChunkedEncoding)
     // Empty
     CHECK(parser_with_body("0\r\n\r\n0\r\n\r\n\0") == "");
 }
+
+TEST(HTTPParser_ChunkedEncoding_RejectsBadInput)
+{
+    network::Service server;
+
+    auto parse = [this, &server](const std::string& input) {
+        MockedSocket socket(server);
+        auto parser = ChunkedEncodingHTTPParser<MockedSocket>(socket, test_context.logger);
+        parser.modify_buffer(input);
+        parser.read_body();
+        return parser.error;
+    };
+    using Err = HTTPParserError;
+
+    // A chunk larger than the read buffer must be refused before anything is
+    // read into the buffer (this used to overflow it).
+    CHECK_EQUAL(parse("2001\r\n" + std::string(0x2001, 'x') + "\r\n0\r\n\r\n"),
+                make_error_code(Err::ContentTooLong));
+    CHECK_EQUAL(parse("FFFFFFFF\r\nx\r\n0\r\n\r\n"), make_error_code(Err::ContentTooLong));
+    // Malformed chunk size lines
+    CHECK_EQUAL(parse("FFFFFFFFF\r\nx\r\n0\r\n\r\n"), make_error_code(Err::BadRequest));
+    CHECK_EQUAL(parse("zz\r\nx\r\n0\r\n\r\n"), make_error_code(Err::BadRequest));
+    CHECK_EQUAL(parse("\r\nx\r\n0\r\n\r\n"), make_error_code(Err::BadRequest));
+    CHECK_EQUAL(parse("5\n"), make_error_code(Err::BadRequest));
+    // Chunk data not followed by CRLF
+    CHECK_EQUAL(parse("5\r\nabcdeXY0\r\n\r\n"), make_error_code(Err::BadRequest));
+    // Chunk extensions are accepted and ignored
+    CHECK_EQUAL(parse("5;name=value\r\nabcde\r\n0\r\n\r\n"), std::error_code());
+
+    // The total body size is limited
+    std::string many_chunks;
+    for (int i = 0; i < 17; ++i)
+        many_chunks += "1FFE\r\n" + std::string(0x1FFE, 'x') + "\r\n";
+    many_chunks += "0\r\n\r\n";
+    CHECK_EQUAL(parse(many_chunks), make_error_code(Err::ContentTooLong));
+}
