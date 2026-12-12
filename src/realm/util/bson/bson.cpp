@@ -464,8 +464,8 @@ std::ostream& operator<<(std::ostream& out, const Bson& b)
         }
         case Bson::Type::RegularExpression: {
             const RegularExpression& regex = static_cast<RegularExpression>(b);
-            out << "{\"$regularExpression\":{\"pattern\":\"" << regex.pattern() << "\",\"options\":\""
-                << regex.options() << "\"}}";
+            out << "{\"$regularExpression\":{\"pattern\":" << nlohmann::json(regex.pattern()).dump()
+                << ",\"options\":\"" << regex.options() << "\"}}";
             break;
         }
         case Bson::Type::MaxKey:

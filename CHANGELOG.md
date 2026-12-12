@@ -7,6 +7,7 @@
 ### Fixed
 * <How do the end-user experience this issue? what was the impact?> ([#????](https://github.com/realm/realm-core/issues/????), since v?.?.?)
 * Fix compilation with Xcode 27 ([PR #8096](https://github.com/realm/realm-core/pull/8096))
+* A `bson::RegularExpression` pattern containing a double quote or a backslash was written to Extended JSON without escaping, so a pattern built from user input could add or replace fields in the MongoDB query or Atlas Function call sent to the server (since v10.2.0).
 
 ### Breaking changes
 * None.
