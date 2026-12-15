@@ -826,6 +826,49 @@ TEST(List_Nested_InMixed)
     // tr->to_json(std::cout);
 }
 
+// The keys of collections in Mixed properties are kept in an array that only
+// reaches the last object that has such a collection. Objects created and
+// erased after that one, and objects moved to another cluster, are beyond its
+// end.
+TEST(List_Nested_InMixed_ObjectsAfter)
+{
+    SHARED_GROUP_TEST_PATH(path);
+    DBRef db = DB::create(make_in_realm_history(), path);
+    auto tr = db->start_write();
+    auto table = tr->add_table_with_primary_key("table", type_Int, "id");
+    auto col = table->add_column(type_Mixed, "something");
+    for (int i = 0; i < 10; ++i)
+        table->create_object_with_primary_key(i);
+    Obj obj = table->get_object_with_primary_key(3);
+    obj.set_collection(col, CollectionType::Dictionary);
+    obj.get_dictionary(col).insert("a", 1);
+
+    // Enough objects for the cluster to be split, the first time with only
+    // the keys of the first objects
+    for (int i = 10; i < 3000; ++i) {
+        table->create_object_with_primary_key(i);
+        if (i == 1500) {
+            Obj obj = table->get_object_with_primary_key(i);
+            obj.set_collection(col, CollectionType::List);
+            obj.get_list<Mixed>(col).add(15);
+        }
+    }
+    table->get_object_with_primary_key(7).remove();
+    table->get_object_with_primary_key(2500).remove();
+    table->get_object_with_primary_key(1).remove();
+    Obj last = table->get_object_with_primary_key(2999);
+    last.set_collection(col, CollectionType::List);
+    last.get_list<Mixed>(col).add(5);
+    tr->verify();
+    tr->commit_and_continue_as_read();
+    tr->verify();
+
+    CHECK_EQUAL(table->size(), 2997);
+    CHECK_EQUAL(table->get_object_with_primary_key(3).get_dictionary(col).get("a"), Mixed(1));
+    CHECK_EQUAL(table->get_object_with_primary_key(1500).get_list<Mixed>(col).get(0), Mixed(15));
+    CHECK_EQUAL(table->get_object_with_primary_key(2999).get_list<Mixed>(col).get(0), Mixed(5));
+}
+
 
 TEST(List_NestedCollection_Links)
 {
