@@ -129,6 +129,37 @@ void HTTPParserBase::set_write_buffer(const HTTPResponse& res)
 }
 
 
+std::optional<size_t> HTTPParserBase::parse_chunk_size_line(std::string_view line)
+{
+    // Strip the line terminator
+    if (line.size() < 2 || line.substr(line.size() - 2) != "\r\n")
+        return std::nullopt;
+    line.remove_suffix(2);
+    // Ignore chunk extensions
+    if (auto semicolon = line.find(';'); semicolon != std::string_view::npos)
+        line = line.substr(0, semicolon);
+    while (!line.empty() && (line.back() == ' ' || line.back() == '\t'))
+        line.remove_suffix(1);
+    // Reject empty sizes and sizes that do not fit in 32 bits
+    if (line.empty() || line.size() > 8)
+        return std::nullopt;
+    size_t size = 0;
+    for (char c : line) {
+        int digit;
+        if (c >= '0' && c <= '9')
+            digit = c - '0';
+        else if (c >= 'a' && c <= 'f')
+            digit = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F')
+            digit = c - 'A' + 10;
+        else
+            return std::nullopt;
+        size = size * 16 + size_t(digit);
+    }
+    return size;
+}
+
+
 bool HTTPParserBase::parse_header_line(size_t len)
 {
     StringData line{m_read_buffer.get(), len};
