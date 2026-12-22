@@ -620,6 +620,15 @@ TEST_CASE("canonical_extjson_corpus", "[bson]") {
                                  RegularExpression::Option::None));
                       }});
         }
+        SECTION("regex with quote and backslash in pattern") {
+            run_corpus<RegularExpression>(
+                "a", {R"({"a" : {"$regularExpression" : { "pattern": "a\",\"b\\c", "options" : "i"}}})",
+                      [](auto val) {
+                          CHECK(val.pattern() == "a\",\"b\\c");
+                          CHECK(((val.options() & RegularExpression::Option::IgnoreCase) !=
+                                 RegularExpression::Option::None));
+                      }});
+        }
         SECTION("flags not alphabetized") {
             run_corpus<RegularExpression>(
                 "a", {"{\"a\" : {\"$regularExpression\" : { \"pattern\": \"abc\", \"options\" : \"mix\"}}}",
