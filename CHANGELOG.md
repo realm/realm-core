@@ -7,6 +7,7 @@
 ### Fixed
 * <How do the end-user experience this issue? what was the impact?> ([#????](https://github.com/realm/realm-core/issues/????), since v?.?.?)
 * Fix compilation with Xcode 27 ([PR #8096](https://github.com/realm/realm-core/pull/8096))
+* A DOWNLOAD message whose compressed body size exceeded the bytes actually received could cause the sync client to read past the end of the message buffer while decompressing it (since v11.5.0).
 * Parsing Extended JSON with a `$binary` value of subType `04` whose decoded data was not exactly 16 bytes read past the end of the decoded buffer when building the UUID. Such values are now rejected. (since v10.3.0)
 * Decoding base64 with a `=` after a complete 4 character group (for example `"Zm9v="`) wrote one byte past the end of the output buffer, and unpadded base64 containing whitespace decoded to the wrong bytes. This affected JWT payloads, `$binary` values in Extended JSON and `B64"..."` query constants (since the beginning).
 * A WebSocket handshake HTTP message using chunked transfer encoding could write past the end of an 8 KiB read buffer, because the chunk size sent by the peer was not checked. Chunk sizes are now validated and the total chunked body is limited to 128 KiB. This affected sync clients receiving a handshake response from a malicious server (or a man in the middle on an unencrypted connection), and the test sync server. (since v13.26.0)
