@@ -6,6 +6,7 @@
 
 ### Fixed
 * <How do the end-user experience this issue? what was the impact?> ([#????](https://github.com/realm/realm-core/issues/????), since v?.?.?)
+* Opening a Realm file with a corrupt tables array header could cause a native crash instead of throwing `InvalidDatabase` ([PR #8109](https://github.com/realm/realm-core/pull/8109), since v14.14.0)
 * Fix compilation with Xcode 27 ([PR #8096](https://github.com/realm/realm-core/pull/8096))
 * A DOWNLOAD message whose compressed body size exceeded the bytes actually received could cause the sync client to read past the end of the message buffer while decompressing it (since v11.5.0).
 * Parsing Extended JSON with a `$binary` value of subType `04` whose decoded data was not exactly 16 bytes read past the end of the decoded buffer when building the UUID. Such values are now rejected. (since v10.3.0)
