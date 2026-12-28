@@ -490,11 +490,35 @@ void Group::remap_and_update_refs(ref_type new_top_ref, size_t new_file_size, bo
     update_refs(new_top_ref);
 }
 
-void Group::validate_top_array(const Array& arr, const SlabAlloc& alloc, std::optional<size_t> read_lock_file_size,
+void Group::validate_top_array(const Array& arr, SlabAlloc& alloc, std::optional<size_t> read_lock_file_size,
                                std::optional<uint_fast64_t> read_lock_version)
 {
     size_t top_size = arr.size();
     ref_type top_ref = arr.get_ref();
+    const size_t baseline = alloc.get_baseline();
+    const size_t top_byte_size = arr.get_byte_size();
+
+    // The top array itself must be completely contained in the attached file.
+    // Otherwise reading its entries below may fault on a corrupt file.
+    if (top_ref > baseline || top_byte_size > baseline - top_ref) {
+        std::string err = util::format(
+            "Invalid top array (ref: %1, byte size: %2, file size: %3, read lock size: %4, read lock version: %5)",
+            top_ref, top_byte_size, baseline, read_lock_file_size, read_lock_version);
+        throw InvalidDatabase(err, "");
+    }
+
+    auto validate_array = [&](ref_type ref, size_t logical_file_size, const char* name) {
+        Array array{alloc};
+        array.init_from_ref(ref);
+        size_t byte_size = array.get_byte_size();
+        if (ref > logical_file_size || byte_size > logical_file_size - ref) {
+            std::string err = util::format(
+                "Invalid %1 array (ref: %2, byte size: %3, logical file size: %4, read lock size: %5, read "
+                "lock version: %6)",
+                name, ref, byte_size, logical_file_size, read_lock_file_size, read_lock_version);
+            throw InvalidDatabase(err, "");
+        }
+    };
 
     switch (top_size) {
         // These are the valid sizes
@@ -519,7 +543,8 @@ void Group::validate_top_array(const Array& arr, const SlabAlloc& alloc, std::op
             }
             // First two entries must be valid refs pointing inside the file
             auto invalid_ref = [logical_file_size](ref_type ref) {
-                return ref == 0 || (ref & 7) || ref > logical_file_size;
+                return ref == 0 || (ref & 7) || ref > logical_file_size ||
+                       logical_file_size - ref < size_t(NodeHeader::header_size);
             };
             if (invalid_ref(table_names_ref) || invalid_ref(tables_ref)) {
                 std::string err = util::format(
@@ -527,10 +552,17 @@ void Group::validate_top_array(const Array& arr, const SlabAlloc& alloc, std::op
                     top_ref, table_names_ref, tables_ref, read_lock_file_size, read_lock_version);
                 throw InvalidDatabase(err, "");
             }
+            // The arrays referenced by the top array must also fit inside the
+            // logical file size. A corrupt size field would otherwise cause
+            // Group::set_size() to read past the mapped file.
+            validate_array(table_names_ref, logical_file_size, "table names");
+            validate_array(tables_ref, logical_file_size, "tables");
             break;
         }
         default: {
-            auto logical_file_size = arr.get_as_ref_or_tagged(s_file_size_ndx).get_as_int();
+            auto logical_file_size = top_size > s_file_size_ndx
+                                         ? arr.get_as_ref_or_tagged(s_file_size_ndx).get_as_int()
+                                         : 0;
             std::string err =
                 util::format("Invalid top array size (ref: %1, array size: %2) file size: %3, read "
                              "lock size: %4, read lock version: %5",

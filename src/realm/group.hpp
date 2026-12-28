@@ -800,7 +800,7 @@ private:
     template <class Accessor>
     void prepare_history_parent(Accessor& history_root, int history_type, int history_schema_version,
                                 uint64_t file_ident);
-    static void validate_top_array(const Array& arr, const SlabAlloc& alloc,
+    static void validate_top_array(const Array& arr, SlabAlloc& alloc,
                                    std::optional<size_t> read_lock_file_size = util::none,
                                    std::optional<uint_fast64_t> read_lock_version = util::none);
 
