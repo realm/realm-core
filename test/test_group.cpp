@@ -197,6 +197,46 @@ TEST(Group_BadFile)
     }
 }
 
+TEST(Group_CorruptTablesArray)
+{
+    SHARED_GROUP_TEST_PATH(path);
+    {
+        DBRef db = DB::create(path);
+        auto tr = db->start_write();
+        auto table = tr->add_table("table");
+        auto col = table->add_column(type_Int, "value");
+        table->create_object().set<int64_t>(col, 1);
+        tr->commit_and_continue_as_read();
+        tr->close();
+        db->close();
+    }
+
+    ref_type tables_ref;
+    {
+        Group group(path, crypt_key());
+        using gf = _impl::GroupFriend;
+        Allocator& alloc = gf::get_alloc(group);
+        Array top(alloc);
+        top.init_from_ref(gf::get_top_ref(group));
+        // Slot 1 of the top array holds the ref to the tables array.
+        tables_ref = top.get_as_ref_or_tagged(1).get_as_ref();
+    }
+
+    {
+        File file(path, File::mode_Update);
+        char header[NodeHeader::header_size];
+        file.read(tables_ref, header, sizeof(header));
+        // Corrupt width (8 bits) and size (0xffffff elements) of the tables array.
+        header[4] = char((header[4] & 0xF8) | 4);
+        header[5] = char(0xFF);
+        header[6] = char(0xFF);
+        header[7] = char(0xFF);
+        file.write(tables_ref, header, sizeof(header));
+    }
+
+    CHECK_THROW(DB::create(path), InvalidDatabase);
+}
+
 
 TEST(Group_OpenBuffer)
 {
